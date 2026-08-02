@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# validate.sh — самопроверка конфигурации opencode перед/после цикла улучшения.
+# Запуск: bash /root/projects/opencode-self-improvement/validate.sh
+set -u
+CFG="/root/.config/opencode"
+FAIL=0
+
+echo "=== 1. JSONC config ==="
+if command -v python3 >/dev/null; then
+  python3 -c "import json; json.load(open('$CFG/opencode.jsonc')); print('JSONC OK')" || { echo "JSONC FAIL"; FAIL=1; }
+else
+  echo "python3 missing — skip"
+fi
+
+echo "=== 2. Model id exists ==="
+if command -v opencode >/dev/null; then
+  opencode models 2>/dev/null | grep -q "deepseek-v4-flash-free" && echo "model OK" || { echo "model NOT FOUND"; FAIL=1; }
+else
+  echo "opencode missing — skip"
+fi
+
+echo "=== 3. Config resolution ==="
+opencode debug config >/dev/null 2>&1 && echo "config resolve OK" || { echo "config resolve FAIL"; FAIL=1; }
+
+echo "=== 4. YAML frontmatter ==="
+python3 - "$CFG" <<'EOF'
+import os, sys
+root = sys.argv[1]
+errs = 0
+checked = 0
+for base in ("agent", "memory", "skills"):
+    d = os.path.join(root, base)
+    for dp, _, fs in os.walk(d):
+        for f in fs:
+            if f.endswith(".md"):
+                checked += 1
+                txt = open(os.path.join(dp, f)).read()
+                if txt.startswith("---") and "\n---" not in txt[3:]:
+                    print(f"  BAD frontmatter: {dp}/{f}")
+                    errs += 1
+print(f"  checked {checked} md, {errs} errors")
+sys.exit(1 if errs else 0)
+EOF
+[ $? -ne 0 ] && FAIL=1
+
+echo "=== 5. Memory graph links ==="
+python3 - "$CFG/memory" <<'EOF'
+import os, re, sys
+root = sys.argv[1]
+bad = 0
+for dp, _, fs in os.walk(root):
+    for f in fs:
+        if not f.endswith(".md"):
+            continue
+        p = os.path.join(dp, f)
+        txt = open(p).read()
+        m = re.search(r"^links:\s*\[(.*?)\]", txt, re.M | re.S)
+        if not m:
+            continue
+        for l in [x.strip() for x in m.group(1).split(",") if x.strip()]:
+            if not os.path.exists(os.path.normpath(os.path.join(root, l))):
+                print(f"  BROKEN: {os.path.relpath(p, root)} -> {l}")
+                bad += 1
+print(f"  links: {bad} broken")
+sys.exit(1 if bad else 0)
+EOF
+[ $? -ne 0 ] && FAIL=1
+
+echo "=== 6. Secrets leak scan (memory + repo) ==="
+python3 - "$CFG" <<'EOF'
+import os, re, sys
+root = sys.argv[1]
+pat = re.compile(r"(ghp_|tvly-|fc-[0-9a-f]{20,}|sk-[A-Za-z0-9]{20,})")
+hits = []
+for dp, _, fs in os.walk(os.path.join(root, "memory")):
+    for f in fs:
+        if f.endswith(".md"):
+            p = os.path.join(dp, f)
+            for i, line in enumerate(open(p), 1):
+                if pat.search(line):
+                    hits.append(f"{os.path.relpath(p, root)}:{i}")
+if hits:
+    print("  SECRETS FOUND in memory:", *hits, sep="\n    ")
+    sys.exit(1)
+print("  no secrets in memory")
+EOF
+[ $? -ne 0 ] && FAIL=1
+
+echo "=== 7. Runtime smoke (plugin + memory tools) ==="
+cd /root
+OUT=$(timeout 60 opencode run "Answer YES if memory_load tool is available, else NO" 2>/dev/null | tail -3)
+echo "$OUT" | grep -qi "yes" && echo "plugins/tools OK" || { echo "smoke FAIL: $OUT"; FAIL=1; }
+
+if [ $FAIL -eq 0 ]; then
+  echo "ALL CHECKS PASSED"
+else
+  echo "FAILURES PRESENT"
+fi
+exit $FAIL
