@@ -95,6 +95,28 @@ print("  no secrets in memory")
 EOF
 [ $? -ne 0 ] && FAIL=1
 
+echo "=== 6b. Hardcoded keys in tools/plugins ==="
+python3 - "$CFG" <<'EOF'
+import os, re, sys
+root = sys.argv[1]
+pat = re.compile(r"(?:const\s+\w*\s*=\s*|token\s*[:=]\s*)['\"](fc-[0-9a-f]{20,}|tvly-[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})['\"]")
+hits = []
+for base in ("tools", "plugins"):
+    for dp, _, fs in os.walk(os.path.join(root, base)):
+        for f in fs:
+            if f.endswith(".ts"):
+                p = os.path.join(dp, f)
+                for i, line in enumerate(open(p), 1):
+                    if pat.search(line):
+                        hits.append(f"{os.path.relpath(p, root)}:{i}")
+if hits:
+    print("  HARDCODED KEYS in source:", *hits, sep="\n    ")
+    print("  -> move to env (process.env) and rotate")
+    sys.exit(1)
+print("  no hardcoded keys in tools/plugins")
+EOF
+[ $? -ne 0 ] && FAIL=1
+
 echo "=== 7. Runtime smoke (plugins actually work) ==="
 cd /root
 M1=$(timeout 60 opencode run 'Call memory_list and output ONLY the heading "# Memory Index" if present, else FAIL' 2>/dev/null | tail -3)
@@ -106,6 +128,21 @@ if ls ~/.local/share/opencode/delegations/*/background-agents-debug.log >/dev/nu
 else
   echo "note: no delegation debug log yet (ok if no delegate ran this session)"
 fi
+
+echo "=== 7b. memory_store type=fact works (B6 type bug) ==="
+cd /root
+M3=$(timeout 60 opencode run 'Call memory_store with content "validate probe" name "zz-validate-probe" type "fact" and output ONLY the returned string verbatim' 2>/dev/null | tail -3)
+echo "$M3" | grep -q "Stored fact" && { echo "memory_store type=fact OK"; rm -f "$CFG/memory/facts/zz-validate-probe.md"; } || { echo "memory_store type=fact FAIL: $M3"; FAIL=1; }
+
+echo "=== 7c. echo-filter suppresses secret lines (B2) ==="
+printf '%s\n' '---' 'name: zz-validate-secret' 'type: fact' '---' '' 'api_token: xyz-supersecret-abc' > "$CFG/memory/facts/zz-validate-secret.md"
+M4=$(timeout 60 opencode run 'Call memory_search with query "zz-validate-secret" and output ONLY the returned string verbatim' 2>/dev/null | tail -3)
+if echo "$M4" | grep -q "xyz-supersecret-abc"; then
+  echo "echo-filter FAIL: secret leaked: $M4"; FAIL=1
+else
+  echo "echo-filter OK"
+fi
+rm -f "$CFG/memory/facts/zz-validate-secret.md"
 
 if [ $FAIL -eq 0 ]; then
   echo "ALL CHECKS PASSED"

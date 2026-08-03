@@ -88,6 +88,20 @@
 
 **Состояние на момент фиксации:** баланс, вероятно, пополнен/исправлен → волна 5-6 перезапущена.
 
+### Волна 6 (2026-08-03): перезапуск волны 5-6 + применение аудитов
+Делегирования: multiple-copper-roundworm (плагины), content-cyan-leech (конфиг/промпты), subsequent-black-cattle (современные подходы). Все 3 завершились успешно (после пополнения баланса). Репозиторий подключён к GitHub: `universalmodelsystems/opencode-self-improvement` (fact-006), каждый цикл коммитится.
+
+**Применённые улучшения:**
+1. **B6 — memory_store type bug (HIGH)**: `STOREABLE_TYPES` принимал только множественные (`facts`/`episodes`/`skills`), а схема/доки и дефолт `type="fact"` — единственные. Любой `memory_store` с типом `fact`/`episode`/`skill` падал. Введён маппинг `TYPE_TO_SUBDIR` (fact→facts и т.д.), проверка по публичным именам. Проверено runtime: `memory_store type=fact` успешен.
+2. **B2 — эхо-фильтр секретов (MEDIUM, security)**: при `safe.length===0` печатался сам `matched` (секретная строка) с ложной надписью «suppressed». Теперь snippet берётся только из `safe`, счётчик подавленных — отдельно. Проверено: memory_search по файлу с `api_token: xyz-supersecret-abc` не раскрывает секрет.
+3. **B1 — Firecrawl-ключ (HIGH)**: чтение из `process.env.FIRECRAWL_KEY` с фолбэком (не ломает работу). Ключ требует ротации.
+4. **validate.sh +3 проверки**: 6b (нет хардкод-ключей в tools/plugins), 7b (memory_store type=fact runtime), 7c (эхо-фильтр секретов). Теперь 10 проверок, все зелёные.
+5. **Промпты**: шаг 0 + store добавлены business/financier/legal; store — planner. Теперь memory-шаг у всех 12 агентов.
+
+**НЕ применено (сознательно):** S1 (удаление ~40-50 строк мёртвого кода background-agents: deleteDelegation, getRecentCompletedDelegations и 12 полей) — нужен `tsc --noEmit`, компилятора нет. B4 (дубль idle-обработчиков) — работает идемпотентно. B6 (ReDoS/readOutput лимиты) — на будущее.
+
+**Валидация:** validate.sh — 10/10 зелёных (включая новые 6b/7b/7c). Git: коммит + push волны 6.
+
 ## Что фиксировать в каждом цикле
 1. Гипотеза (что и почему, связь с системой).
 2. Изменения (файлы и правки).
