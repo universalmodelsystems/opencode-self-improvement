@@ -298,6 +298,23 @@ else
   echo "  no search log yet (first search will create it)"
 fi
 
+echo "=== 10. Memory is git-versioned (ECO/traceability) ==="
+if [ -d "$CFG/memory/.git" ]; then
+  cd "$CFG/memory"
+  UNCOMMITTED=$(git status --porcelain | grep -v "^??" | wc -l)
+  if [ "$UNCOMMITTED" -gt 0 ]; then
+    echo "  UNCOMMITTED memory changes (modifications) — commit at end of wave"
+    echo "  -> run: cd ~/.config/opencode/memory && git add -A && git commit -m \"wave N\""
+    FAIL=1
+  else
+    N=$(git log --oneline | wc -l)
+    echo "  memory git OK: $N snapshots, working tree clean (stats/ ignored)"
+  fi
+else
+  echo "  memory NOT git-versioned — init: cd ~/.config/opencode/memory && git init && git add -A && git commit"
+  FAIL=1
+fi
+
 if [ $FAIL -eq 0 ]; then
   echo "ALL CHECKS PASSED"
 else
