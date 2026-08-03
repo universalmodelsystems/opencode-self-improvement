@@ -128,7 +128,7 @@ for dp, _, fs in os.walk(root):
 orphans = [n for n in nodes if incoming.get(n, 0) == 0]
 if orphans:
     print("  ORPHANS (no incoming links):", *orphans, sep="\n    ")
-    print("  (info only — index/index.md is intentionally the root hub)")
+    print("  (info only — index/index.md and core/supersystem.md are the root hubs)")
 print(f"  nodes: {len(nodes)}, orphans: {len(orphans)}")
 sys.exit(0)
 EOF
@@ -213,6 +213,34 @@ print(f"  index.md: {n} content lines (max {MAX})")
 sys.exit(1 if n > MAX else 0)
 EOF
 [ $? -ne 0 ] && { echo "  -> index exceeded max: consolidate (move stable rows to core/, volatile to cycle log)"; FAIL=1; }
+
+echo "=== 8b. Supersystem (system-as-element) in context ==="
+python3 - "$CFG" <<'EOF'
+import json, os, re, sys
+cfg = sys.argv[1]
+txt = open(os.path.join(cfg, "opencode.jsonc")).read()
+txt = re.sub(r"/\*.*?\*/", "", txt, flags=re.S)
+txt = re.sub(r"(?m)^\s*//.*$", "", txt)
+data = json.loads(txt)
+instr = data.get("instructions", [])
+sup = os.path.join(cfg, "memory", "core", "supersystem.md")
+idx = os.path.join(cfg, "memory", "index", "index.md")
+ok = True
+if not os.path.exists(sup):
+    print(f"  FAIL: supersystem missing: {sup}"); ok = False
+if not any(s == sup for s in instr):
+    print(f"  FAIL: supersystem not in instructions"); ok = False
+if any(s == idx for s in instr):
+    print(f"  FAIL: index still injected in instructions (should be on demand only)"); ok = False
+if not ok:
+    sys.exit(1)
+# O(1) size check: supersystem must not grow with node count
+lines = [l for l in open(sup).read().splitlines() if l.strip() and not l.startswith("---")]
+n = len(lines)
+print(f"  supersystem.md: {n} content lines (max 60), injected, index NOT injected")
+sys.exit(1 if n > 60 else 0)
+EOF
+[ $? -ne 0 ] && { echo "  -> supersystem check FAIL"; FAIL=1; }
 
 echo "=== 9. Search log quality (feedback loop) ==="
 if [ -f "$CFG/memory/stats/search.log" ]; then
