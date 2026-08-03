@@ -203,6 +203,35 @@ else
 fi
 rm -f "$CFG/memory/facts/zz-validate-secret.md"
 
+echo "=== 8. Index size vs max (consolidation) ==="
+python3 - "$CFG/memory/index/index.md" <<'EOF'
+import sys
+MAX = 60
+lines = [l for l in open(sys.argv[1]).read().splitlines() if l.strip() and not l.startswith("---")]
+n = len(lines)
+print(f"  index.md: {n} content lines (max {MAX})")
+sys.exit(1 if n > MAX else 0)
+EOF
+[ $? -ne 0 ] && { echo "  -> index exceeded max: consolidate (move stable rows to core/, volatile to cycle log)"; FAIL=1; }
+
+echo "=== 9. Search log quality (feedback loop) ==="
+if [ -f "$CFG/memory/stats/search.log" ]; then
+python3 - "$CFG/memory/stats/search.log" <<'EOF'
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+total = len(rows)
+hits = sum(1 for r in rows if r.get("hits", 0) > 0)
+if total == 0:
+    print("  no searches logged yet"); sys.exit(0)
+miss = total - hits
+print(f"  {total} searches, {hits} with hits ({100*hits//total}%), {miss} empty")
+sys.exit(1 if (total >= 10 and miss > total // 2) else 0)
+EOF
+[ $? -ne 0 ] && { echo "  -> >50% empty searches: memory may lack relevant nodes"; FAIL=1; }
+else
+  echo "  no search log yet (first search will create it)"
+fi
+
 if [ $FAIL -eq 0 ]; then
   echo "ALL CHECKS PASSED"
 else
