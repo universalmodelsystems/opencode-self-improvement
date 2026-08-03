@@ -7,7 +7,16 @@ FAIL=0
 
 echo "=== 1. JSONC config ==="
 if command -v python3 >/dev/null; then
-  python3 -c "import json; json.load(open('$CFG/opencode.jsonc')); print('JSONC OK')" || { echo "JSONC FAIL"; FAIL=1; }
+  python3 - "$CFG/opencode.jsonc" <<'EOF'
+import json, re, sys
+txt = open(sys.argv[1]).read()
+# strip // comments and /* */ blocks (naive but fine for this file)
+txt = re.sub(r"/\*.*?\*/", "", txt, flags=re.S)
+txt = re.sub(r"(?m)^\s*//.*$", "", txt)
+json.loads(txt)
+print("JSONC OK")
+EOF
+  [ $? -ne 0 ] && { echo "JSONC FAIL"; FAIL=1; }
 else
   echo "python3 missing — skip"
 fi
@@ -86,10 +95,17 @@ print("  no secrets in memory")
 EOF
 [ $? -ne 0 ] && FAIL=1
 
-echo "=== 7. Runtime smoke (plugin + memory tools) ==="
+echo "=== 7. Runtime smoke (plugins actually work) ==="
 cd /root
-OUT=$(timeout 60 opencode run "Answer YES if memory_load tool is available, else NO" 2>/dev/null | tail -3)
-echo "$OUT" | grep -qi "yes" && echo "plugins/tools OK" || { echo "smoke FAIL: $OUT"; FAIL=1; }
+M1=$(timeout 60 opencode run 'Call memory_list and output ONLY the heading "# Memory Index" if present, else FAIL' 2>/dev/null | tail -3)
+echo "$M1" | grep -q "Memory Index" && echo "memory plugin OK" || { echo "memory plugin FAIL: $M1"; FAIL=1; }
+M2=$(timeout 60 opencode run 'Call delegation_list and output its result verbatim' 2>/dev/null | tail -3)
+echo "$M2" | grep -qiE "delegations|no delegations" && echo "background-agents plugin OK" || { echo "background-agents FAIL: $M2"; FAIL=1; }
+if ls ~/.local/share/opencode/delegations/*/background-agents-debug.log >/dev/null 2>&1; then
+  echo "delegation debug log present"
+else
+  echo "note: no delegation debug log yet (ok if no delegate ran this session)"
+fi
 
 if [ $FAIL -eq 0 ]; then
   echo "ALL CHECKS PASSED"
