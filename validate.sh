@@ -52,11 +52,12 @@ sys.exit(1 if errs else 0)
 EOF
 [ $? -ne 0 ] && FAIL=1
 
-echo "=== 5. Memory graph links ==="
+echo "=== 5. Memory graph links (supports typed edges target#T) ==="
 python3 - "$CFG/memory" <<'EOF'
 import os, re, sys
 root = sys.argv[1]
 bad = 0
+typed = 0
 for dp, _, fs in os.walk(root):
     for f in fs:
         if not f.endswith(".md"):
@@ -67,11 +68,48 @@ for dp, _, fs in os.walk(root):
         if not m:
             continue
         for l in [x.strip() for x in m.group(1).split(",") if x.strip()]:
-            if not os.path.exists(os.path.normpath(os.path.join(root, l))):
+            ref = l.split("#")[0]  # typed edge: target.md#T
+            if "#" in l:
+                typed += 1
+            if not os.path.exists(os.path.normpath(os.path.join(root, ref))):
                 print(f"  BROKEN: {os.path.relpath(p, root)} -> {l}")
                 bad += 1
-print(f"  links: {bad} broken")
+print(f"  links: {bad} broken, {typed} typed (transfers)")
 sys.exit(1 if bad else 0)
+EOF
+[ $? -ne 0 ] && FAIL=1
+
+echo "=== 5d. Transfer edges are typed & interfaces declared ==="
+python3 - "$CFG/memory" <<'EOF'
+import os, re, sys
+root = sys.argv[1]
+untyped = []
+iface_missing = []
+for dp, _, fs in os.walk(root):
+    if os.path.basename(dp) == "index":
+        continue
+    for f in fs:
+        if not f.endswith(".md"):
+            continue
+        rel = os.path.relpath(os.path.join(dp, f), root)
+        txt = open(os.path.join(dp, f)).read()
+        # nodes that emit transfers should declare goals; receivers should declare needs
+        if rel != "core/supersystem.md" and rel != "core/methodology.md":
+            if "ЦЕЛЬ" not in txt and "цели" not in txt.lower() and "цель" not in txt.lower():
+                iface_missing.append(f"{rel} (no goal)")
+        m = re.search(r"^links:\s*\[(.*?)\]", txt, re.M | re.S)
+        if not m:
+            continue
+        for l in [x.strip() for x in m.group(1).split(",") if x.strip()]:
+            if "#" not in l and l != "index/index.md" and not l.startswith("index/"):
+                untyped.append(f"{rel} -> {l}")
+print(f"  interfaces missing: {len(iface_missing)} (info)")
+if untyped:
+    print("  UNTYPED transfer edges (no #T):", *untyped[:10], sep="\n    ")
+    print("  -> use target.md#transferred_system (goal-of-source ≡ need-of-receiver)")
+    sys.exit(1)
+print("  all non-index edges typed (transfers)")
+sys.exit(0)
 EOF
 [ $? -ne 0 ] && FAIL=1
 
