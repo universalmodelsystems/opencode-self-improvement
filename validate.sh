@@ -75,6 +75,65 @@ sys.exit(1 if bad else 0)
 EOF
 [ $? -ne 0 ] && FAIL=1
 
+echo "=== 5b. Stale facts (valid:false / valid_to in past) ==="
+python3 - "$CFG/memory" <<'EOF'
+import os, re, sys
+from datetime import date
+root = sys.argv[1]
+today = date.today().isoformat()
+stale = []
+invalid = []
+for dp, _, fs in os.walk(os.path.join(root, "facts")):
+    for f in fs:
+        if not f.endswith(".md"):
+            continue
+        txt = open(os.path.join(dp, f)).read()
+        vt = re.search(r"^valid_to:\s*(\d{4}-\d{2}-\d{2})", txt, re.M)
+        if vt and vt.group(1) < today:
+            stale.append(f"{f} (valid_to {vt.group(1)})")
+        if re.search(r"^valid:\s*false", txt, re.M):
+            invalid.append(f)
+if stale:
+    print("  STALE (valid_to past):", *stale, sep="\n    ")
+    print("  -> update or archive, or bump valid_to")
+if invalid:
+    print("  INVALID (valid:false):", *invalid, sep="\n    ")
+    print("  (info only, not an error)")
+print(f"  stale: {len(stale)}, invalid: {len(invalid)}")
+sys.exit(1 if stale else 0)
+EOF
+[ $? -ne 0 ] && FAIL=1
+
+echo "=== 5c. Orphan detection (no incoming links) ==="
+python3 - "$CFG/memory" <<'EOF'
+import os, re, sys
+from collections import defaultdict
+root = sys.argv[1]
+incoming = defaultdict(int)
+nodes = []
+for dp, _, fs in os.walk(root):
+    if os.path.basename(dp) == "index":
+        continue
+    for f in fs:
+        if not f.endswith(".md"):
+            continue
+        rel = os.path.relpath(os.path.join(dp, f), root)
+        nodes.append(rel)
+        txt = open(os.path.join(dp, f)).read()
+        m = re.search(r"^links:\s*\[(.*?)\]", txt, re.M | re.S)
+        if not m:
+            continue
+        for l in [x.strip() for x in m.group(1).split(",") if x.strip()]:
+            incoming[l] += 1
+orphans = [n for n in nodes if incoming.get(n, 0) == 0]
+if orphans:
+    print("  ORPHANS (no incoming links):", *orphans, sep="\n    ")
+    print("  (info only — index/index.md is intentionally the root hub)")
+print(f"  nodes: {len(nodes)}, orphans: {len(orphans)}")
+sys.exit(0)
+EOF
+[ $? -ne 0 ] && FAIL=1
+
 echo "=== 6. Secrets leak scan (memory + repo) ==="
 python3 - "$CFG" <<'EOF'
 import os, re, sys
