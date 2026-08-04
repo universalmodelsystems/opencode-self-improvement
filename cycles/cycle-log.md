@@ -244,6 +244,23 @@
 **Следующий шаг:** W12a-c ОТЛОЖЕНЫ (ревью: хук авто-инвалидации в memory_store = мёртвый код, т.к. факты пишутся heredoc'ом; P3-архивация невычислима по search.log — нет имён файлов; contradicts ≠ передача по семантике волны 11). Кандидаты: memory-conflict.sh как отдельный конвейер; guard в validate.sh на уникальность номеров fact-*.
 
 
+
+## Волна 13c (2026-08-04): отключение skill у read-only/документных субагентов
+**Гипотеза:** только design-agent реально использует скиллы (web-prototype/mobile-app/dashboard/gamified-app); implementation может использовать jest-testing; self-improvement анализирует скиллы; orchestrator — primary. Остальным 8 субагентам блок available_skills (≈1743 ток, включая location) инжектится впустую. Отключение `tools: {skill: false}` убирает блок целиком из их системного промпта.
+
+**Изменения:** в frontmatter 8 агентов добавлено `tools: { skill: false }`: research, reviewer, verifier, idea-research, planner, business, financier, legal. Оставлены с доступом к скиллам: design (загружает дизайн-скиллы), implementation (jest-testing), self-improvement, orchestrator.
+
+**Эффект:** −1743 ток × 8 субагентов на полный заход (+ схема tool 'skill' не инжектится). Оценка: до ~14 000 ток экономии на многоагентный заход.
+
+**Верификация:**
+- `opencode debug agent` — у 8 агентов `"skill": false`, у 4 — `true`. Frontmatter не сломан.
+- validate.sh 18/18.
+- Runtime: research-agent с отключённым skill работает и видит память (memory_list OK).
+- Маршрутизация не сломана: «ревью плана на риски» → reviewer-agent.
+- design-agent видит и называет дизайн-скиллы (gamified-app, dashboard) — загрузка работает.
+
+**Риски:** если субагенту понадобится скилл — недоступен без правки frontmatter (восстановить = убрать строку). Откат: `git checkout` одного файла.
+
 ## Что фиксировать в каждом цикле
 1. Гипотеза (что и почему, связь с системой).
 2. Изменения (файлы и правки).
