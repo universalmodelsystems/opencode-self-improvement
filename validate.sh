@@ -3,6 +3,7 @@
 # Запуск: bash /root/projects/opencode-self-improvement/validate.sh
 set -u
 CFG="/root/.config/opencode"
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 FAIL=0
 
 echo "=== 2. Model id exists ==="
@@ -46,7 +47,7 @@ fi
 rm -f "$CFG/memory/facts/zz-validate-secret.md"
 
 echo "=== 11. fast-capture regression (validate-fast.sh exit code propagates) ==="
-if grep -q 'bash validate-fast.sh || FAIL=1' validate.sh && grep -q 'exit $FAIL' validate-fast.sh; then
+if grep -q 'bash validate-fast.sh || FAIL=1' "$SELF_DIR/validate.sh" && grep -q 'exit $FAIL' "$SELF_DIR/validate-fast.sh"; then
   echo "fast capture OK"
 else
   echo "fast capture FAIL"; FAIL=1
